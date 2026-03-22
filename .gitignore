@@ -1,1 +1,6 @@
 backend/soil_app.db
+venv/
+node_modules/
+__pycache__/
+*.pyc
+models/*.pkl
