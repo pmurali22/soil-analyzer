@@ -129,3 +129,49 @@ def generate_soil_report_pdf(history_record, user_name):
     doc.build(elements)
     buffer.seek(0)
     return buffer
+
+def generate_historical_report_pdf(history_data, suggestion, user_name):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=18)
+    
+    styles = getSampleStyleSheet()
+    title_style = styles['Heading1']
+    title_style.alignment = 1
+    subtitle_style = styles['Heading2']
+    normal_style = styles['BodyText']
+    
+    elements = []
+    
+    elements.append(Paragraph("Smart Agriculture 2-Month Historical Report", title_style))
+    elements.append(Spacer(1, 12))
+    elements.append(Paragraph(f"<b>Prepared for:</b> {user_name}", normal_style))
+    elements.append(Spacer(1, 12))
+    
+    elements.append(Paragraph("AI Historical Insight & Suggestion", subtitle_style))
+    elements.append(Paragraph(suggestion, normal_style))
+    elements.append(Spacer(1, 24))
+    
+    elements.append(Paragraph("Daily Averages (Last 60 Days)", subtitle_style))
+    
+    table_data = [["Date", "Nitrogen", "Phosphorus", "Potassium", "Water %", "Temp °C"]]
+    for row in history_data:
+        table_data.append([
+            row["date"], str(row["N"]), str(row["P"]), str(row["K"]), str(row["water_level"]), str(row["temperature"])
+        ])
+        
+    t = Table(table_data, colWidths=[80, 70, 70, 70, 70, 70])
+    t.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,0), colors.grey),
+        ('TEXTCOLOR', (0,0), (-1,0), colors.whitesmoke),
+        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+        ('FONTNAME', (0,0), (-1,-1), 'Helvetica'),
+        ('FONTNAME', (0,0), (-1,0), 'Helvetica-Bold'),
+        ('BOTTOMPADDING', (0,0), (-1,0), 6),
+        ('BACKGROUND', (0,1), (-1,-1), colors.beige),
+        ('GRID', (0,0), (-1,-1), 1, colors.black),
+    ]))
+    elements.append(t)
+    
+    doc.build(elements)
+    buffer.seek(0)
+    return buffer

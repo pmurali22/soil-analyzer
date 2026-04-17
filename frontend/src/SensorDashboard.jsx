@@ -42,7 +42,29 @@ function SensorDashboard({ onBack }) {
 
     useEffect(() => {
         fetchData();
+        const interval = setInterval(fetchData, 5000);
+        return () => clearInterval(interval);
     }, []);
+
+    const exportHistoryPDF = async () => {
+        try {
+            const token = localStorage.getItem('token');
+            const res = await axios.get(`${API_BASE}/download-historical-report`, {
+                headers: { Authorization: `Bearer ${token}` },
+                responseType: 'blob'
+            });
+            const url = window.URL.createObjectURL(new Blob([res.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'SoilSmart_Historical_Report.pdf');
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+        } catch (error) {
+            console.error("Error downloading history PDF:", error);
+            alert("Error downloading historical report.");
+        }
+    };
 
     const latest = history.length > 0 ? history[history.length - 1] : null;
 
@@ -172,6 +194,11 @@ function SensorDashboard({ onBack }) {
                         <h3 style={{ marginTop: 0, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#10b981' }}>
                             <Leaf size={24} /> AI Historical Insights & 2-Month Trends
                         </h3>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
+                            <button className="btn btn-secondary" onClick={exportHistoryPDF} style={{ padding: '0.5rem 1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                Download History PDF (2 Months)
+                            </button>
+                        </div>
                         {suggestion && (
                             <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '0.5rem', fontStyle: 'italic', color: '#e2e8f0', borderLeft: '4px solid #10b981' }}>
                                 " {suggestion} "

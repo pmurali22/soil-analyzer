@@ -16,10 +16,7 @@ import History from './History.jsx';
 import Chatbot from './Chatbot.jsx';
 import { API_BASE } from './lib/api.js';
 
-function Analyzer({ user }) {
-  const [sensorData, setSensorData] = useState(null);
-  const [displayData, setDisplayData] = useState(null);
-  const [results, setResults] = useState(null);
+function Analyzer({ user, sensorData, setSensorData, results, setResults }) {
   const [loadingSensors, setLoadingSensors] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [expandedCrop, setExpandedCrop] = useState(0);
@@ -32,25 +29,6 @@ function Analyzer({ user }) {
   const [diseaseFile, setDiseaseFile] = useState(null);
   const [diseaseResult, setDiseaseResult] = useState(null);
   const [diseaseLoading, setDiseaseLoading] = useState(false);
-
-  useEffect(() => {
-    if (!sensorData) return;
-    const interval = setInterval(() => {
-      setDisplayData(prev => {
-        if (!prev) return prev;
-        return {
-          N: Number((prev.N + (Math.random() - 0.5) * 1.5).toFixed(2)),
-          P: Number((prev.P + (Math.random() - 0.5) * 1.5).toFixed(2)),
-          K: Number((prev.K + (Math.random() - 0.5) * 1.5).toFixed(2)),
-          temperature: Number((prev.temperature + (Math.random() - 0.5) * 0.3).toFixed(2)),
-          humidity: Number((prev.humidity + (Math.random() - 0.5) * 0.6).toFixed(2)),
-          ph: Math.max(0, Math.min(14, Number((prev.ph + (Math.random() - 0.5) * 0.04).toFixed(2)))),
-          rainfall: Number((prev.rainfall + (Math.random() - 0.5) * 1.0).toFixed(2))
-        };
-      });
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [sensorData]);
 
   const handleManualChange = (e) => {
     setManualData({ ...manualData, [e.target.name]: e.target.value });
@@ -73,7 +51,6 @@ function Analyzer({ user }) {
           rainfall: Number(manualData.rainfall),
         };
         setSensorData(parsedData);
-        setDisplayData(parsedData);
         setLoadingSensors(false);
         return;
       }
@@ -82,7 +59,6 @@ function Analyzer({ user }) {
         params: { mode: simulationMode, scenario: simulationMode === 'test' ? testScenario : undefined }
       });
       setSensorData(res.data);
-      setDisplayData(res.data);
     } catch (error) {
       console.error("Error fetching sensor data:", error);
     } finally {
@@ -241,41 +217,41 @@ function Analyzer({ user }) {
             <span className="loader" style={{ width: '48px', height: '48px', borderWidth: '4px', marginBottom: '1.5rem', borderColor: '#10b981', borderBottomColor: 'transparent' }}></span>
             <p style={{ fontSize: '1.25rem', fontWeight: '500', animation: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite' }}>Fetching data from sensors...</p>
           </div>
-        ) : displayData ? (
+        ) : sensorData ? (
           <div className="sensor-grid">
             <div className="sensor-card">
               <span className="sensor-label">Nitrogen (N)</span>
-              <span className="sensor-value">{displayData.N}</span>
+              <span className="sensor-value">{sensorData.N}</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>mg/kg</span>
             </div>
             <div className="sensor-card">
               <span className="sensor-label">Phosphorus (P)</span>
-              <span className="sensor-value">{displayData.P}</span>
+              <span className="sensor-value">{sensorData.P}</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>mg/kg</span>
             </div>
             <div className="sensor-card">
               <span className="sensor-label">Potassium (K)</span>
-              <span className="sensor-value">{displayData.K}</span>
+              <span className="sensor-value">{sensorData.K}</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>mg/kg</span>
             </div>
             <div className="sensor-card">
               <span className="sensor-label">Temperature</span>
-              <span className="sensor-value">{displayData.temperature}°</span>
+              <span className="sensor-value">{sensorData.temperature}°</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Celsius</span>
             </div>
             <div className="sensor-card">
               <span className="sensor-label">Humidity</span>
-              <span className="sensor-value">{displayData.humidity}%</span>
+              <span className="sensor-value">{sensorData.humidity}%</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Relative</span>
             </div>
             <div className="sensor-card">
               <span className="sensor-label">Soil pH</span>
-              <span className="sensor-value">{displayData.ph}</span>
+              <span className="sensor-value">{sensorData.ph}</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Scale (1-14)</span>
             </div>
             <div className="sensor-card" style={{ gridColumn: '1 / -1' }}>
               <span className="sensor-label">Rainfall</span>
-              <span className="sensor-value">{displayData.rainfall}</span>
+              <span className="sensor-value">{sensorData.rainfall}</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>mm</span>
             </div>
           </div>
@@ -448,6 +424,8 @@ function Analyzer({ user }) {
 
 function MainApp() {
   const [user, setUser] = useState(null);
+  const [sensorData, setSensorData] = useState(null);
+  const [results, setResults] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -505,7 +483,7 @@ function MainApp() {
       <Routes>
         <Route path="/login" element={<LoginPage onLogin={setUser} />} />
         <Route path="/signup" element={<SignupPage onLogin={setUser} />} />
-        <Route path="/" element={<Analyzer user={user} />} />
+        <Route path="/" element={<Analyzer user={user} sensorData={sensorData} setSensorData={setSensorData} results={results} setResults={setResults} />} />
         <Route path="/sensor-dashboard" element={<SensorDashboard onBack={() => navigate('/')} />} />
         <Route path="/history" element={<History />} />
       </Routes>

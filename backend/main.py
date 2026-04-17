@@ -20,11 +20,11 @@ from pathlib import Path
 try:
     from .database import Base, engine, SessionLocal, User, AnalysisHistory, SensorRecord, get_db
     from .auth import get_password_hash, verify_password, create_access_token, get_current_user
-    from .pdf_generator import generate_soil_report_pdf
+    from .pdf_generator import generate_soil_report_pdf, generate_historical_report_pdf
 except ImportError:
     from database import Base, engine, SessionLocal, User, AnalysisHistory, SensorRecord, get_db
     from auth import get_password_hash, verify_password, create_access_token, get_current_user
-    from pdf_generator import generate_soil_report_pdf
+    from pdf_generator import generate_soil_report_pdf, generate_historical_report_pdf
 
 warnings.filterwarnings("ignore")
 
@@ -314,6 +314,43 @@ def get_sensor_history_daily(db: Session = Depends(get_db)):
         suggestion = "Historical data shows a declining trend in water levels. Immediate irrigation and mulching are highly recommended."
         
     return {"history": data, "suggestion": suggestion}
+
+@app.get("/download-historical-report")
+def download_historical_report(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from datetime import timedelta
+    sixty_days_ago = datetime.utcnow() - timedelta(days=60)
+    
+    records = db.query(
+        func.substr(func.datetime(SensorRecord.timestamp), 1, 10).label('day'),
+        func.avg(SensorRecord.N).label('N'),
+        func.avg(SensorRecord.P).label('P'),
+        func.avg(SensorRecord.K).label('K'),
+        func.avg(SensorRecord.temperature).label('temperature'),
+        func.avg(SensorRecord.humidity).label('humidity'),
+        func.avg(SensorRecord.ph).label('ph'),
+        func.avg(SensorRecord.rainfall).label('rainfall'),
+        func.avg(SensorRecord.water_level).label('water_level')
+    ).filter(SensorRecord.timestamp >= sixty_days_ago) \
+     .group_by('day').order_by('day').all()
+     
+    data = []
+    for r in records:
+        data.append({
+            "date": r.day,
+            "N": round(r.N, 2), "P": round(r.P, 2), "K": round(r.K, 2),
+            "temperature": round(r.temperature, 2), "humidity": round(r.humidity, 2),
+            "ph": round(r.ph, 2), "rainfall": round(r.rainfall, 2), "water_level": round(r.water_level, 2)
+        })
+        
+    suggestion = "Based on the 60-day trend, soil nutrients remain relatively stable. Water levels peaked significantly after rainfall events. Consider adopting drip irrigation locally."
+    if data and data[-1]["water_level"] < 40:
+        suggestion = "Historical data shows a declining trend in water levels. Immediate irrigation and mulching are highly recommended."
+
+    pdf_buffer = generate_historical_report_pdf(data, suggestion, current_user.name)
+    headers = {
+        'Content-Disposition': 'attachment; filename="SoilSmart_Historical_Report.pdf"'
+    }
+    return StreamingResponse(pdf_buffer, media_type="application/pdf", headers=headers)
 
 @app.get("/sensor-stream")
 def get_sensor_stream(db: Session = Depends(get_db)):
