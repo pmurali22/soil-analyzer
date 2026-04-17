@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { History as HistoryIcon, Clock, Activity, Sprout, Download } from 'lucide-react';
-
-const API_BASE = 'http://localhost:8000';
+import { API_BASE } from './lib/api.js';
 
 function History() {
     const [history, setHistory] = useState([]);

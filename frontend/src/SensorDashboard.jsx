@@ -4,22 +4,35 @@ import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import { Activity, Thermometer, Droplets, Leaf, ArrowLeft, RefreshCw } from 'lucide-react';
-
-const API_BASE = 'http://localhost:8000';
+import { API_BASE } from './lib/api.js';
 
 function SensorDashboard({ onBack }) {
     const [history, setHistory] = useState([]);
+    const [dailyHistory, setDailyHistory] = useState([]);
+    const [suggestion, setSuggestion] = useState('');
     const [loading, setLoading] = useState(true);
 
-    const fetchHistory = async () => {
+    const fetchData = async () => {
+        setLoading(true);
         try {
-            const res = await axios.get(`${API_BASE}/sensor-history`);
-            // Format timestamp to readable time string "HH:MM:SS"
-            const formattedData = res.data.map(item => ({
+            const [resHistory, resDaily] = await Promise.all([
+                axios.get(`${API_BASE}/sensor-history`),
+                axios.get(`${API_BASE}/sensor-history-daily`)
+            ]);
+
+            const formattedData = resHistory.data.map(item => ({
                 ...item,
                 timeLabel: new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
             }));
+
+            const formattedDaily = resDaily.data.history.map(item => ({
+                ...item,
+                dateLabel: item.date
+            }));
+
             setHistory(formattedData);
+            setDailyHistory(formattedDaily);
+            setSuggestion(resDaily.data.suggestion);
         } catch (error) {
             console.error("Error fetching sensor history:", error);
         } finally {
@@ -28,9 +41,7 @@ function SensorDashboard({ onBack }) {
     };
 
     useEffect(() => {
-        fetchHistory();
-        const interval = setInterval(fetchHistory, 5000);
-        return () => clearInterval(interval);
+        fetchData();
     }, []);
 
     const latest = history.length > 0 ? history[history.length - 1] : null;
@@ -45,10 +56,16 @@ function SensorDashboard({ onBack }) {
                     </h2>
                     <p style={{ color: '#94a3b8', margin: '0.5rem 0 0 0' }}>Continuous IoT Data Stream (Last 24 Hours Simulated)</p>
                 </div>
-                <button className="btn btn-secondary" onClick={onBack}>
-                    <ArrowLeft size={20} />
-                    Back to Analyzer
-                </button>
+                <div style={{ display: 'flex', gap: '1rem' }}>
+                    <button className="btn btn-primary" onClick={fetchData} disabled={loading} style={{ background: '#3b82f6' }}>
+                        {loading ? <span className="loader" style={{ width: '16px', height: '16px' }}></span> : <RefreshCw size={20} />}
+                        Get Sensor Data
+                    </button>
+                    <button className="btn btn-secondary" onClick={onBack}>
+                        <ArrowLeft size={20} />
+                        Back to Analyzer
+                    </button>
+                </div>
             </div>
 
             {loading ? (
@@ -95,6 +112,10 @@ function SensorDashboard({ onBack }) {
                             <div className="sensor-card">
                                 <span className="sensor-label" style={{ color: '#ef4444' }}>pH Level</span>
                                 <span className="sensor-value">{latest.ph}</span>
+                            </div>
+                            <div className="sensor-card" style={{ border: '1px solid rgba(59, 130, 246, 0.5)' }}>
+                                <span className="sensor-label" style={{ color: '#60a5fa' }}>Water Level</span>
+                                <span className="sensor-value">{latest.water_level}%</span>
                             </div>
                         </div>
                     </div>
@@ -144,6 +165,33 @@ function SensorDashboard({ onBack }) {
                             </div>
                         </div>
 
+                    </div>
+
+                    {/* Historical Analysis Section */}
+                    <div className="glass-panel" style={{ marginTop: '2rem', padding: '1.5rem', background: 'linear-gradient(to right, rgba(16,185,129,0.1), rgba(16,185,129,0.02))' }}>
+                        <h3 style={{ marginTop: 0, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#10b981' }}>
+                            <Leaf size={24} /> AI Historical Insights & 2-Month Trends
+                        </h3>
+                        {suggestion && (
+                            <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '0.5rem', fontStyle: 'italic', color: '#e2e8f0', borderLeft: '4px solid #10b981' }}>
+                                " {suggestion} "
+                            </div>
+                        )}
+                        <div style={{ height: '300px', width: '100%' }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <LineChart data={dailyHistory} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                                    <XAxis dataKey="dateLabel" stroke="#94a3b8" fontSize={12} tickMargin={10} minTickGap={20} />
+                                    <YAxis yAxisId="left" stroke="#3b82f6" fontSize={12} domain={['dataMin - 10', 'dataMax + 10']} />
+                                    <YAxis yAxisId="right" orientation="right" stroke="#10b981" fontSize={12} domain={['dataMin - 10', 'dataMax + 10']} />
+                                    <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '0.5rem' }} />
+                                    <Legend wrapperStyle={{ paddingTop: '20px' }} />
+                                    <Line yAxisId="left" type="monotone" dataKey="water_level" name="Water Level (%)" stroke="#60a5fa" strokeWidth={3} dot={false} isAnimationActive={false} />
+                                    <Line yAxisId="right" type="monotone" dataKey="N" name="Nitrogen" stroke="#10b981" strokeWidth={2} dot={false} isAnimationActive={false} />
+                                    <Line yAxisId="right" type="monotone" dataKey="temperature" name="Temp (°C)" stroke="#ef4444" strokeWidth={2} dot={false} isAnimationActive={false} />
+                                </LineChart>
+                            </ResponsiveContainer>
+                        </div>
                     </div>
                 </>
             )}

@@ -4,12 +4,13 @@ from datetime import datetime
 import os
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
-database_path = os.path.join(base_dir, "soil_app.db")
+default_database_path = os.path.join(base_dir, "soil_app.db")
 
-SQLALCHEMY_DATABASE_URL = f"sqlite:///{database_path}"
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{default_database_path}")
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+    SQLALCHEMY_DATABASE_URL,
+    connect_args={"check_same_thread": False} if SQLALCHEMY_DATABASE_URL.startswith("sqlite") else {},
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -40,6 +41,7 @@ class AnalysisHistory(Base):
     humidity = Column(Float)
     ph = Column(Float)
     rainfall = Column(Float)
+    water_level = Column(Float, default=0.0)
     
     # Results (store as JSON for flexibility)
     top_crops = Column(JSON)
@@ -59,6 +61,7 @@ class SensorRecord(Base):
     humidity = Column(Float)
     ph = Column(Float)
     rainfall = Column(Float)
+    water_level = Column(Float, default=0.0)
 
 # Create all tables
 Base.metadata.create_all(bind=engine)

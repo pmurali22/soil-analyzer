@@ -3,7 +3,8 @@ import axios from 'axios';
 import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Sprout, CloudRain, FlaskConical, Activity, Download, RefreshCw, Cpu,
-  ChevronDown, ChevronUp, DollarSign, Droplets, Leaf, LogOut, History as HistoryIcon
+  ChevronDown, ChevronUp, DollarSign, Droplets, Leaf, LogOut, History as HistoryIcon,
+  Camera, Save
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
@@ -13,8 +14,7 @@ import { LoginPage, SignupPage } from './AuthPages.jsx';
 import SensorDashboard from './SensorDashboard.jsx';
 import History from './History.jsx';
 import Chatbot from './Chatbot.jsx';
-
-const API_BASE = 'http://localhost:8000';
+import { API_BASE } from './lib/api.js';
 
 function Analyzer({ user }) {
   const [sensorData, setSensorData] = useState(null);
@@ -28,6 +28,9 @@ function Analyzer({ user }) {
   const [manualData, setManualData] = useState({
     N: 50, P: 50, K: 50, temperature: 25, humidity: 60, ph: 6.5, rainfall: 100
   });
+  const [diseaseFile, setDiseaseFile] = useState(null);
+  const [diseaseResult, setDiseaseResult] = useState(null);
+  const [diseaseLoading, setDiseaseLoading] = useState(false);
 
   const handleManualChange = (e) => {
     setManualData({ ...manualData, [e.target.name]: e.target.value });
@@ -72,46 +75,75 @@ function Analyzer({ user }) {
       const res = await axios.post(`${API_BASE}/predict-all`, sensorData);
       setResults(res.data);
       setExpandedCrop(0);
-
-      // Save analysis history to DB
-      const token = localStorage.getItem('token');
-      if (token) {
-        const historyRes = await axios.post(`${API_BASE}/save-analysis`, {
-          soil_data: sensorData,
-          top_crops: res.data.top_crops,
-          health: res.data.health
-        }, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        setCurrentHistoryId(historyRes.data.history_id);
-      }
     } catch (error) {
-      console.error("Error analyzing soil or saving history:", error);
+      console.error("Error analyzing soil:", error);
     } finally {
       setAnalyzing(false);
     }
   };
 
   const exportPDF = async () => {
-    if (!currentHistoryId) {
-      alert("Please ensure you are logged in and the analysis is saved before downloading.");
+    if (!results) {
+      alert("Please run an analysis first before downloading.");
       return;
     }
     try {
       const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE}/download-report/${currentHistoryId}`, {
+      const payload = {
+        soil_data: sensorData,
+        top_crops: results.top_crops,
+        health: results.health
+      };
+      const res = await axios.post(`${API_BASE}/generate-report-direct`, payload, {
         headers: { Authorization: `Bearer ${token}` },
         responseType: 'blob'
       });
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `SoilSmart_Report_${currentHistoryId}.pdf`);
+      link.setAttribute('download', 'SoilSmart_Report_Latest.pdf');
       document.body.appendChild(link);
       link.click();
       link.remove();
     } catch (error) {
       console.error("Error downloading PDF:", error);
+    }
+  };
+
+  const saveToHistory = async (cropIndex) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        alert("Please log in to save history.");
+        return;
+      }
+      const selectedCrop = results.top_crops[cropIndex];
+      await axios.post(`${API_BASE}/save-analysis`, {
+        soil_data: sensorData,
+        top_crops: [selectedCrop],
+        health: results.health
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      alert(`Saved ${selectedCrop.name} to history successfully!`);
+    } catch (error) {
+      console.error("Error saving to history:", error);
+      alert("Failed to save to history.");
+    }
+  };
+
+  const handleDiseaseCheck = async () => {
+    if (!diseaseFile) return;
+    setDiseaseLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', diseaseFile);
+      const res = await axios.post(`${API_BASE}/upload-disease-image`, formData);
+      setDiseaseResult(res.data);
+    } catch (error) {
+      console.error("Error uploading image", error);
+    } finally {
+      setDiseaseLoading(false);
     }
   };
 
@@ -233,6 +265,26 @@ function Analyzer({ user }) {
         )}
       </div>
 
+      <div className="glass-panel" style={{ marginTop: '2rem' }}>
+        <h2 className="section-title">
+          <Camera size={24} style={{ color: '#8b5cf6' }} />
+          AI Leaf Disease Detection
+        </h2>
+        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <input type="file" accept="image/*" onChange={(e) => setDiseaseFile(e.target.files[0])} style={{ flex: 1, padding: '0.5rem', background: 'rgba(255,255,255,0.05)', borderRadius: '0.5rem' }} />
+          <button className="btn btn-primary" onClick={handleDiseaseCheck} disabled={!diseaseFile || diseaseLoading}>
+            {diseaseLoading ? <span className="loader"></span> : 'Scan Image'}
+          </button>
+        </div>
+        {diseaseResult && (
+          <div style={{ marginTop: '1rem', padding: '1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '0.5rem' }}>
+            <p style={{ margin: 0 }}><strong>Detected Condition:</strong> <span style={{ color: diseaseResult.prediction === 'Healthy' ? '#10b981' : '#ef4444' }}>{diseaseResult.prediction}</span></p>
+            <p style={{ margin: '0.5rem 0 0 0', color: '#94a3b8' }}>Confidence: {diseaseResult.confidence}%</p>
+            <p style={{ margin: '0.5rem 0 0 0', color: '#fcd34d' }}><strong>Recommended Action:</strong> {diseaseResult.prevention}</p>
+          </div>
+        )}
+      </div>
+
       {results && (
         <>
           <div className="glass-panel" style={{ marginBottom: '2rem' }}>
@@ -268,6 +320,9 @@ function Analyzer({ user }) {
                           <div className="prob-bar-fill" style={{ width: `${crop.probability}%` }}></div>
                         </div>
                       </div>
+                      <button onClick={(e) => { e.stopPropagation(); saveToHistory(index); }} className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }} title="Save ONLY this crop to history">
+                        <Save size={16} /> Save
+                      </button>
                       {isOpen ? <ChevronUp size={24} /> : <ChevronDown size={24} />}
                     </div>
                   </div>
@@ -340,8 +395,8 @@ function Analyzer({ user }) {
             })}
           </div>
 
-          <button className="export-btn" onClick={exportPDF} title="Export Detailed Plan as PDF">
-            <Download size={24} />
+          <button className="btn btn-primary" onClick={exportPDF} style={{ marginTop: '2rem', width: '100%', padding: '1rem', fontSize: '1.2rem', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.5rem', background: '#3b82f6' }} title="Export Detailed Plan as PDF">
+            <Download size={24} /> Download Recommended Crops Report (PDF)
           </button>
         </>
       )}

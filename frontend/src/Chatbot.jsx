@@ -1,8 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 import { MessageSquare, X, Send, Bot, User } from 'lucide-react';
-
-const API_BASE = 'http://localhost:8000';
+import { API_BASE } from './lib/api.js';
 
 function Chatbot() {
     const [isOpen, setIsOpen] = useState(false);

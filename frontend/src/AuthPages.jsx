@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { useNavigate, Link } from 'react-router-dom';
 import { Sprout, Lock, Mail, User } from 'lucide-react';
-
-const API_BASE = 'http://localhost:8000';
+import { API_BASE } from './lib/api.js';
 
 export function LoginPage({ onLogin }) {
     const [email, setEmail] = useState('');

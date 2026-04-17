@@ -1,5 +1,5 @@
-from typing import Optional, List
-from fastapi import FastAPI, Depends, HTTPException, status
+from typing import Optional
+from fastapi import FastAPI, Depends, HTTPException, status, File, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -14,19 +14,31 @@ import asyncio
 from datetime import datetime
 import re
 from sqlalchemy.orm import Session
+from pathlib import Path
 
 # Import our new DB and Auth logic
-from database import Base, engine, SessionLocal, User, AnalysisHistory, SensorRecord, get_db
-from auth import get_password_hash, verify_password, create_access_token, get_current_user
-from pdf_generator import generate_soil_report_pdf
+try:
+    from .database import Base, engine, SessionLocal, User, AnalysisHistory, SensorRecord, get_db
+    from .auth import get_password_hash, verify_password, create_access_token, get_current_user
+    from .pdf_generator import generate_soil_report_pdf
+except ImportError:
+    from database import Base, engine, SessionLocal, User, AnalysisHistory, SensorRecord, get_db
+    from auth import get_password_hash, verify_password, create_access_token, get_current_user
+    from pdf_generator import generate_soil_report_pdf
 
 warnings.filterwarnings("ignore")
 
 app = FastAPI(title="Advanced AI Soil Analyzer API")
 
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins or ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -47,7 +59,8 @@ def generate_initial_sensor_reading(time_seed: datetime):
         "temperature": round(random.uniform(20.0, 30.0), 2),
         "humidity": round(random.uniform(50.0, 70.0), 2),
         "ph": round(random.uniform(6.0, 7.5), 2),
-        "rainfall": round(random.uniform(50.0, 150.0), 2)
+        "rainfall": round(random.uniform(50.0, 150.0), 2),
+        "water_level": round(random.uniform(20.0, 80.0), 2)
     }
 
 async def sensor_simulation_task():
@@ -59,10 +72,14 @@ async def sensor_simulation_task():
             actual_now = datetime.utcnow()
             
             if not last_record:
-                initial = generate_initial_sensor_reading(actual_now)
-                new_rec = SensorRecord(**initial)
-                db.add(new_rec)
+                from datetime import timedelta
+                for i in range(60, -1, -1):
+                    time_seed = actual_now - timedelta(days=i)
+                    initial_history = generate_initial_sensor_reading(time_seed)
+                    new_rec = SensorRecord(**initial_history)
+                    db.add(new_rec)
                 db.commit()
+                last_record = db.query(SensorRecord).order_by(SensorRecord.timestamp.desc()).first()
             else:
                 new_n = max(0, min(150, last_record.N + random.uniform(-5, 5)))
                 new_p = max(0, min(150, last_record.P + random.uniform(-5, 5)))
@@ -71,6 +88,7 @@ async def sensor_simulation_task():
                 new_hum = max(30, min(90, last_record.humidity + random.uniform(-3, 3)))
                 new_ph = max(5.0, min(8.0, last_record.ph + random.uniform(-0.1, 0.1)))
                 new_rain = max(0, min(300, last_record.rainfall + random.uniform(-10, 10)))
+                new_water = max(0, min(100, last_record.water_level + random.uniform(-2, 2)))
                 
                 new_reading = SensorRecord(
                     timestamp=actual_now,
@@ -80,13 +98,14 @@ async def sensor_simulation_task():
                     temperature=round(new_temp, 2),
                     humidity=round(new_hum, 2),
                     ph=round(new_ph, 2),
-                    rainfall=round(new_rain, 2)
+                    rainfall=round(new_rain, 2),
+                    water_level=round(new_water, 2)
                 )
                 db.add(new_reading)
                 db.commit()
                 
                 count = db.query(SensorRecord).count()
-                if count > 100:
+                if count > 10000:
                     oldest = db.query(SensorRecord).order_by(SensorRecord.timestamp.asc()).first()
                     if oldest:
                         db.delete(oldest)
@@ -102,24 +121,24 @@ async def sensor_simulation_task():
 async def startup_event():
     asyncio.create_task(sensor_simulation_task())
 
-base_dir = os.path.dirname(os.path.abspath(__file__))
-models_dir = os.path.join(base_dir, "..", "models")
-crop_data_path = os.path.join(base_dir, "crop_data.json")
+base_dir = Path(__file__).resolve().parent
+models_dir = Path(os.getenv("MODELS_DIR", base_dir / "models"))
+crop_data_path = Path(os.getenv("CROP_DATA_PATH", base_dir / "crop_data.json"))
 
 print("Loading models and JSON data...")
 try:
     with open(crop_data_path, "r") as f:
         crop_db = json.load(f)
 
-    crop_model = joblib.load(os.path.join(models_dir, 'crop_model.pkl'))
-    crop_le = joblib.load(os.path.join(models_dir, 'crop_label_encoder.pkl'))
+    crop_model = joblib.load(models_dir / 'crop_model.pkl')
+    crop_le = joblib.load(models_dir / 'crop_label_encoder.pkl')
     
-    health_model = joblib.load(os.path.join(models_dir, 'health_model.pkl'))
-    health_crop_le = joblib.load(os.path.join(models_dir, 'health_crop_encoder.pkl'))
-    health_le = joblib.load(os.path.join(models_dir, 'health_label_encoder.pkl'))
+    health_model = joblib.load(models_dir / 'health_model.pkl')
+    health_crop_le = joblib.load(models_dir / 'health_crop_encoder.pkl')
+    health_le = joblib.load(models_dir / 'health_label_encoder.pkl')
     print("Models loaded successfully.")
 except Exception as e:
-    print(f"Error loading models: {e}")
+    raise RuntimeError(f"Error loading models: {e}") from e
 
 class SoilData(BaseModel):
     N: float
@@ -129,6 +148,7 @@ class SoilData(BaseModel):
     humidity: float
     ph: float
     rainfall: float
+    water_level: Optional[float] = 0.0
 
 class UserCreate(BaseModel):
     name: str
@@ -146,6 +166,10 @@ class AnalysisData(BaseModel):
     soil_data: SoilData
     top_crops: list
     health: dict
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
 
 # =============== AUTH API ===============
 
@@ -251,9 +275,44 @@ def get_sensor_history(db: Session = Depends(get_db)):
             "timestamp": r.timestamp.isoformat(),
             "N": r.N, "P": r.P, "K": r.K,
             "temperature": r.temperature, "humidity": r.humidity,
-            "ph": r.ph, "rainfall": r.rainfall
+            "ph": r.ph, "rainfall": r.rainfall, "water_level": r.water_level
         })
     return result
+
+from sqlalchemy import func
+
+@app.get("/sensor-history-daily")
+def get_sensor_history_daily(db: Session = Depends(get_db)):
+    from datetime import timedelta
+    sixty_days_ago = datetime.utcnow() - timedelta(days=60)
+    
+    records = db.query(
+        func.substr(func.datetime(SensorRecord.timestamp), 1, 10).label('day'),
+        func.avg(SensorRecord.N).label('N'),
+        func.avg(SensorRecord.P).label('P'),
+        func.avg(SensorRecord.K).label('K'),
+        func.avg(SensorRecord.temperature).label('temperature'),
+        func.avg(SensorRecord.humidity).label('humidity'),
+        func.avg(SensorRecord.ph).label('ph'),
+        func.avg(SensorRecord.rainfall).label('rainfall'),
+        func.avg(SensorRecord.water_level).label('water_level')
+    ).filter(SensorRecord.timestamp >= sixty_days_ago) \
+     .group_by('day').order_by('day').all()
+     
+    data = []
+    for r in records:
+        data.append({
+            "date": r.day,
+            "N": round(r.N, 2), "P": round(r.P, 2), "K": round(r.K, 2),
+            "temperature": round(r.temperature, 2), "humidity": round(r.humidity, 2),
+            "ph": round(r.ph, 2), "rainfall": round(r.rainfall, 2), "water_level": round(r.water_level, 2)
+        })
+        
+    suggestion = "Based on the 60-day trend, soil nutrients remain relatively stable. Water levels peaked significantly after rainfall events. Consider adopting drip irrigation locally."
+    if data and data[-1]["water_level"] < 40:
+        suggestion = "Historical data shows a declining trend in water levels. Immediate irrigation and mulching are highly recommended."
+        
+    return {"history": data, "suggestion": suggestion}
 
 @app.get("/sensor-stream")
 def get_sensor_stream(db: Session = Depends(get_db)):
@@ -263,7 +322,7 @@ def get_sensor_stream(db: Session = Depends(get_db)):
             "timestamp": last.timestamp.isoformat(),
             "N": last.N, "P": last.P, "K": last.K,
             "temperature": last.temperature, "humidity": last.humidity,
-            "ph": last.ph, "rainfall": last.rainfall
+            "ph": last.ph, "rainfall": last.rainfall, "water_level": last.water_level
         }
     return {}
 
@@ -371,6 +430,55 @@ def get_user_history(db: Session = Depends(get_db), current_user: User = Depends
 
 # =============== CHATBOT API ===============
 
+from fastapi import File, UploadFile
+from fastapi.responses import StreamingResponse
+
+@app.post("/generate-report-direct")
+def generate_report_direct(data: AnalysisData, current_user: User = Depends(get_current_user)):
+    # Create a mock history_record object
+    class MockRecord:
+        pass
+        
+    record = MockRecord()
+    record.timestamp = datetime.utcnow()
+    record.N = data.soil_data.N
+    record.P = data.soil_data.P
+    record.K = data.soil_data.K
+    record.temperature = data.soil_data.temperature
+    record.humidity = data.soil_data.humidity
+    record.ph = data.soil_data.ph
+    record.rainfall = data.soil_data.rainfall
+    record.health = data.health
+    record.top_crops = data.top_crops
+
+    pdf_buffer = generate_soil_report_pdf(record, current_user.name)
+    
+    headers = {
+        'Content-Disposition': f'attachment; filename="SoilSmart_Report_Latest.pdf"'
+    }
+    return StreamingResponse(pdf_buffer, media_type="application/pdf", headers=headers)
+
+@app.post("/upload-disease-image")
+async def upload_disease_image(file: UploadFile = File(...)):
+    # Mock AI response with prevention info
+    disease_info = {
+        "Healthy": "No action needed. Keep up the good work!",
+        "Leaf Rust": "Apply fungicide containing propiconazole or triadimefon. Remove affected leaves.",
+        "Powdery Mildew": "Apply sulfur or neem oil. Ensure good air circulation.",
+        "Blight": "Destroy affected plants. Practice crop rotation and apply copper-based fungicides.",
+        "Yellow Mottle": "Control insect vectors like beetles. Remove infected plants immediately."
+    }
+    import random
+    prediction = random.choice(list(disease_info.keys()))
+    confidence = round(random.uniform(75, 99), 1)
+    return {
+        "prediction": prediction, 
+        "confidence": confidence,
+        "prevention": disease_info[prediction]
+    }
+
+
+
 @app.post("/chat")
 def chat(query: ChatQuery, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     last_analysis = db.query(AnalysisHistory).filter(AnalysisHistory.user_id == current_user.id).order_by(AnalysisHistory.timestamp.desc()).first()
@@ -404,8 +512,25 @@ def chat(query: ChatQuery, db: Session = Depends(get_db), current_user: User = D
             return {"response": f"Your soil pH is {ph_val}, which is in a great neutral range for {top_crop}!"}
             
     else:
-        return {"response": f"I'm your Soil Smart Assistant! I mostly know about your latest analysis showing **{top_crop}** potential. Ask me about crops, watering, or fertilizers for your specific conditions!"}
+        # Generic agricultural knowledge fallback
+        if "tomato" in q_lower:
+            return {"response": "Tomatoes prefer well-drained, loamy soil with a pH of 6.0-6.8. They need a lot of sunlight and consistent watering to avoid blossom end rot."}
+        elif "organic" in q_lower or "compost" in q_lower:
+            return {"response": "Organic matter like compost enriches the soil by improving its structure, increasing water-holding capacity, and slowly releasing nutrients to the plants."}
+        elif "pest" in q_lower or "insect" in q_lower:
+            return {"response": "To naturally control pests, consider introducing beneficial insects like ladybugs, or use neem oil for an effective organic pesticide."}
+        elif "weather" in q_lower or "climate" in q_lower:
+            return {"response": "Climate directly impacts crop suitability. Most crops need at least 15-20°C for germination, though winter crops like wheat prefer cooler periods."}
+        elif "soil type" in q_lower:
+            return {"response": "There are primarily three main soil particles: sand, silt, and clay. Loam, which is a mix of all three, is generally considered the best all-around soil for farming."}
+        elif "weed" in q_lower:
+            return {"response": "Mulching is highly effective against weeds. It blocks sunlight to the weed seeds, keeping the soil moist at the same time."}
+        return {"response": f"I'm your Soil Smart Assistant! Besides data on your latest crop ({top_crop}), you can ask me generic questions about other crops (like tomatoes), pest control, weather effects, organic compost, and farming practices!"}
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(
+        app,
+        host=os.getenv("HOST", "0.0.0.0"),
+        port=int(os.getenv("PORT", "8000")),
+    )

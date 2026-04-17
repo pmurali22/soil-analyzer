@@ -10,9 +10,10 @@ def run_test(name, payload):
     if response.status_code == 200:
         res = response.json()
         print("Output (ML Predictions):")
-        print(f" - Crop: {res['crop']['prediction']} (Confidence: {res['crop']['confidence']}%)")
-        print(f" - Fertilizer: {res['fertilizer']['prediction']} (Confidence: {res['fertilizer']['confidence']}%)")
-        print(f" - Watering Expected: Every {res['watering']['prediction_days']} days")
+        top_crop = res['top_crops'][0]
+        print(f" - Crop: {top_crop['name']} (Probability: {top_crop['probability']}%)")
+        print(f" - Fertilizer (Basal): {top_crop['fertilizer_schedule']['Basal']}")
+        print(f" - Watering Expected: {top_crop['water_schedule']['Frequency']}")
         print(f" - Soil Health: {res['health']['prediction']} (Confidence: {res['health']['confidence']}%)")
     else:
         print(f"Error: {response.text}")
