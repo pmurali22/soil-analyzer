@@ -166,6 +166,7 @@ class AnalysisData(BaseModel):
     soil_data: SoilData
     top_crops: list
     health: dict
+    soil_diagnosis: Optional[dict] = None
 
 @app.get("/health")
 def health_check():
@@ -371,12 +372,35 @@ def predict_all(data: SoilData):
     health_pred = health_le.inverse_transform(health_pred_encoded)[0]
     health_proba = health_model.predict_proba(health_features)[0]
     health_confidence = round(float(np.max(health_proba)) * 100, 2)
+    
+    soil_type = "Loamy Soil"
+    reason = "balanced macro-nutrients and optimal moisture retention capacity"
+    natural_amendment = "Incorporate organic compost to maintain healthy microorganism activity and apply green manure periodically."
+    
+    if data.ph < 6.0:
+        soil_type = "Acidic Peaty Soil"
+        reason = "lower pH levels indicative of organic decay processes and high rainfall leaching"
+        natural_amendment = "Apply agricultural limestone or wood ashes to safely raise the pH. Add well-rotted organic mulch."
+    elif data.ph > 7.5:
+        soil_type = "Alkaline / Chalky Soil"
+        reason = "higher pH levels revealing potential calcium carbonate accumulation"
+        natural_amendment = "Add elemental sulfur or peat moss to gradually lower pH. Avoid using hard, alkaline water for irrigation if possible."
+    elif data.N < 40 and data.P < 30:
+        soil_type = "Sandy or Depleted Soil"
+        reason = "low content of essential nitrogen and phosphorus nutrients"
+        natural_amendment = "Heavily amend with rich organic compost, blood meal, and bone meal. Use cover crops like clover to fix nitrogen intrinsically."
 
     return {
         "top_crops": top_crops,
         "health": {
             "prediction": str(health_pred),
             "confidence": health_confidence
+        },
+        "soil_diagnosis": {
+            "type": soil_type,
+            "reason": reason,
+            "amendment": natural_amendment,
+            "location": "Lat: 28.6139° N, Long: 77.2090° E (Mocked for efficiency)"
         }
     }
 
